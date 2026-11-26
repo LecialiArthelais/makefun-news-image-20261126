@@ -15,17 +15,18 @@ Thursday, 26 November 2026, and writes it to `/output/entry.png`.
   deterministic bytes. No network, no drawing at grade time.
 - **Build:** `build_page.py` (Python + Pillow, build time only) draws the
   page from the verified story data in `STORIES`: giant serif date
-  masthead, coloured region bar, a two-line UTC timeline, a THE DAY IN
-  NUMBERS strip, three illustrated hero cards, ten illustrated medium
-  cards, a numbered world map with matching briefs, a STILL TO COME
-  panel, and a DATE CHECK box. Every card carries its own flat-vector
-  illustration, drawn in code (`illos26.py`), and its own sources.
-  Every figure was verified against its source on 26 Nov 2026 — the
-  Wednesday US market closes, the Beige Book, the EU–Balkans
-  declaration, the Trump–Rutte statement, the UCL results and the
-  Flinders fire update were all refreshed at build time, and three
-  stories that failed the 36-hour re-check were replaced with verified
-  25–26 Nov stories.
+  masthead, coloured region bar, a UTC timeline, a THE DAY IN NUMBERS
+  strip (8 stats), four giant illustrated panels (2×2, direction B —
+  poster), an ALSO band with briefs 5–42, a numbered world map with a
+  proposed-tariff bar chart, and a DATE CHECK box. Every panel carries
+  its own flat-vector illustration, drawn in code (`illos2.py`), and its
+  own sources. The map is drawn in code (`map_panel.py`, PIL
+  equirectangular, land from `data/ne_110m_land.geojson`). Every figure
+  was verified against its source on 26 Nov 2026 — the US tariff
+  proposal, the Macy's postponement, the Cairo tanker fire, the
+  Wednesday US market closes, the Beige Book, the EU summit declaration,
+  the Trump–Rutte statement, the UCL results and the Bank of Korea
+  decision were all refreshed at build time.
 - **Judging:** an AI judge compares images pairwise — one day's news,
   named date, breadth across regions and fields, readability, faithfulness,
   craft.
@@ -34,12 +35,15 @@ Thursday, 26 November 2026, and writes it to `/output/entry.png`.
 
 ![The world in one image — 26 November 2026](entry.png)
 
-**Thursday, 26 November 2026.** 35 stories, 7 regions. US inflation hot
-at 3.3% as GDP jumps 4.3%; the first foreign astronaut boards Tiangong;
-all Cartagena hostages freed after a 17-hour siege. The Dow erased a
-1,100-point plunge to close higher; the Flinders Island fire grew to
-14,603 hectares; the Brussels Declaration was adopted with Serbia alone
-refusing to align.
+**Thursday, 26 November 2026.** 42 stories, 8 regions. The US proposes
+tariffs on 14 partners (China up to 20%, Vietnam 35%, India 25%, EU
+15% — hearing 25 Jan 2027); the Macy's Thanksgiving parade is postponed
+to Saturday 28 Nov, the first delay in its history, as a nor'easter
+hits the US East Coast; a tanker fire in Cairo kills 31. US GDP jumps
+4.3% as core inflation sticks at 3.3%; the first foreign astronaut
+boards Tiangong; all Cartagena hostages are freed after a 17-hour
+siege. The Dow closes at 50,183 (+0.33%) while the Nasdaq falls 0.62%
+and the KOSPI drops 6.16% on tariff fears and the AI selloff.
 
 ## Run it
 
@@ -53,8 +57,8 @@ The output is a 1024×1024 PNG, inside the gate's limits
 ## Rebuild the page
 
 ```sh
-python3 illos26.py     # draws the 13 flat-vector illustrations (Pillow)
-python3 map_panel.py   # renders the numbered world map (geopandas)
+python3 illos2.py      # draws the 4 giant panel illustrations (Pillow)
+python3 map_panel.py   # renders the numbered world map (Pillow)
 python3 build_page.py  # redraws entry.png from STORIES (needs Pillow + fonts)
 ```
 

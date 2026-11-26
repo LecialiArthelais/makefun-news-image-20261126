@@ -1,100 +1,128 @@
 #!/usr/bin/env python3
-"""
-Map panel for News-26 — numbered world map, Robinson projection.
+"""Map panel v2b — drawn with PIL, equirectangular, land fills the frame.
 
-Source data: Natural Earth 110m land, GeoJSON (same file News-25 used,
-stored in data/ne_110m_land.geojson, NOT committed to the entry repo).
-Projection: ESRI:54030 (Robinson), cropped to lat -42..78 so the panel
-fits the 600x160 slot beside STILL TO COME. Pins are numbered red discs;
-shared locations carry a combined label (1.20.34.35, 7.13, 9.10.15,
-18.19). Crowded pins (Europe, US East) get leader-line offsets.
-Stories 14 (UCL, Europe-wide) and 21 (global) have no single pin; the
-legend on the page says so.
+Why not matplotlib/Robinson: at 700x106 (aspect 6.6) Robinson letterboxes
+the world into ~40% of the width. Equirectangular lon/lat -> x/y fills
+the panel exactly; pins are placed with the same formula, so they can
+never drift off the land.
 
-Run:  ~/workspace/makefun/news-image-20261125/venv-map/bin/python map_panel.py [out.png]
+Pins: 28px discs (r=14) with white numbers. Crowded clusters get ONE
+merged chip with a leader line instead of overlapping discs:
+Washington 1·8·25·38·39·42, New York 2·9, Brussels 7·16·17,
+London 23·24, Pyongyang+Seoul 4·5. Stories 20 (UCL) and 26 (global)
+have no pin (caption on the page says so).
 """
+import json
+import math
+import os
 import sys
 
-import geopandas as gpd
-import matplotlib
+from PIL import Image, ImageDraw, ImageFont
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib.patches import Circle
+HERE = os.path.dirname(os.path.abspath(__file__))
+LAND = os.path.join(HERE, "data", "ne_110m_land.geojson")
+MW, MH = 700, 106
+LAT_TOP, LAT_BOT = 88.0, -62.0
+RED = (179, 64, 42)
+WHITE = (255, 255, 255)
+LAND_COL = (221, 225, 228)
+INK = (17, 24, 39)
+NOTO = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
 
-LAND = "data/ne_110m_land.geojson"
-ROBINSON = "ESRI:54030"
 
-# (label, lat, lon, dx_pt, dy_pt) — dx/dy move the number chip off the dot
-# when pins crowd each other; (0, 0) means the number sits on the dot.
+def proj(lon, lat):
+    x = (lon + 180.0) / 360.0 * MW
+    y = (LAT_TOP - lat) / (LAT_TOP - LAT_BOT) * MH
+    return x, y
+
+
+def load_land():
+    with open(LAND) as fh:
+        gj = json.load(fh)
+    polys = []
+    for feat in gj["features"]:
+        geom = feat["geometry"]
+        if geom["type"] == "Polygon":
+            polys.append(geom["coordinates"])
+        elif geom["type"] == "MultiPolygon":
+            polys.extend(geom["coordinates"])
+    return polys
+
+
+# (label, lat, lon, mode, dx, dy)
+# mode: "dot" = number inside the disc; "chip" = offset rounded chip + leader.
 PINS = [
-    ("2", 40.96, 100.30, 0, 0),          # Jiuquan
-    ("31", 25.03, 121.56, 0, 0),         # Taipei
-    ("16", 35.68, 139.69, 0, 0),         # Tokyo
-    ("6", -39.85, 147.98, 0, 0),         # Flinders Island
-    ("4", 24.45, 54.38, 0, 0),           # Abu Dhabi
-    ("5", 24.71, 46.68, 0, 0),           # Riyadh
-    ("23", 30.04, 31.24, 0, 0),          # Cairo
-    ("30", 15.50, 32.56, 0, 0),          # Khartoum
-    ("22", 0.35, 37.58, 0, 0),           # Isiolo, Kenya
-    ("27", 3.90, 30.60, 0, 0),           # Morobo, South Sudan
-    ("26", 2.05, 45.32, 0, 0),           # Mogadishu
-    ("24", -4.32, 15.31, 0, 0),          # Kinshasa (DRC Ebola plan)
-    ("29", 9.06, 7.49, 0, 0),            # Abuja (ECOWAS)
-    ("28", 5.60, -0.19, 0, 0),           # Accra
-    ("25", -25.75, 28.19, 0, 0),         # Pretoria
-    ("33", -51.70, -57.85, 0, 0),        # Falkland Islands
-    ("3", 10.39, -75.51, 0, 0),          # Cartagena
-    ("8", 30.51, -97.68, 0, 0),          # Round Rock, Texas (Dell)
-    ("11", 26.71, -80.04, 16, -14),      # Palm Beach
-    ("1.20.34.35", 38.91, -77.04, 22, -18),  # Washington (1, 20, 34, 35)
-    ("7.13", 40.71, -74.01, 20, 14),     # New York (markets + Macy's)
-    ("32", 40.42, -3.70, -18, -16),      # Madrid
-    ("17", 48.86, 2.35, -26, -4),        # Paris
-    ("9.10.15", 50.85, 4.35, -6, 18),    # Brussels (Quantum + Balkans + EU summit)
-    ("18.19", 51.50, -0.12, 22, 10),     # London (RMT + migration)
-    ("12", 46.20, 6.14, 18, -14),        # Geneva
+    ("10", 40.96, 100.30, "chip", -26, -16),    # Jiuquan
+    ("4·5", 38.30, 126.36, "chip", 4, -20),     # Pyongyang + Seoul
+    ("35", 25.03, 121.56, "chip", -40, 26),     # Taipei
+    ("21", 35.68, 139.69, "chip", 22, -14),     # Tokyo
+    ("41", 22.32, 114.17, "chip", 14, 20),      # Hong Kong
+    ("40", 19.08, 72.88, "dot", 0, 0),          # Mumbai
+    ("6", 55.68, 43.07, "dot", 0, 0),           # Savasleyka
+    ("14", -39.85, 147.98, "dot", 0, 0),        # Flinders
+    ("12", 24.45, 54.38, "dot", 0, 0),          # Abu Dhabi
+    ("13", 24.71, 46.68, "dot", 0, 0),          # Riyadh (r11, beside Abu Dhabi)
+    ("3", 30.04, 31.24, "dot", 0, 0),           # Cairo
+    ("34", 15.50, 32.56, "chip", -70, 30),      # Khartoum (South Atlantic gap)
+    ("27", 0.35, 37.58, "dot", 0, 0),           # Isiolo
+    ("31", 3.90, 30.60, "chip", -34, 28),       # Morobo
+    ("30", 2.05, 45.32, "dot", 0, 0),           # Mogadishu
+    ("28", -4.32, 15.31, "dot", 0, 0),          # Kinshasa
+    ("33", 9.06, 7.49, "dot", 0, 0),            # Abuja
+    ("32", 5.60, -0.19, "chip", -40, 12),       # Accra
+    ("29", -25.75, 28.19, "dot", 0, 0),         # Pretoria
+    ("37", -51.70, -57.85, "dot", 0, 0),        # Falklands
+    ("11", 10.39, -75.51, "dot", 0, 0),         # Cartagena
+    ("15", 30.51, -97.68, "dot", 0, 0),         # Round Rock
+    ("18", 26.71, -80.04, "chip", -30, 14),     # Palm Beach
+    ("1·8·25·38·39·42", 38.91, -77.04, "chip", -52, -22),  # Washington
+    ("2·9", 40.71, -74.01, "chip", 30, -18),    # New York
+    ("36", 40.42, -3.70, "chip", -38, 22),      # Madrid
+    ("22", 48.86, 2.35, "chip", -34, -16),      # Paris
+    ("7·16·17", 50.85, 4.35, "chip", -8, 24),   # Brussels
+    ("23·24", 51.50, -0.12, "chip", 38, -10),   # London
+    ("19", 46.20, 6.14, "chip", 36, 22),        # Geneva
 ]
 
 
-def render(pins, out_path, width_px=600, height_px=152):
-    world = gpd.read_file(LAND)
-    world = world.to_crs(ROBINSON)
-    fig = plt.figure(figsize=(width_px / 100, height_px / 100), dpi=100)
-    ax = fig.add_axes([0, 0, 1, 1])
-    ax.set_axis_off()
-    world.plot(ax=ax, color="#DDE1E4", edgecolor="#FFFFFF", linewidth=0.4)
-    ax.set_xlim(-1.72e7, 1.72e7)
-    ax.set_ylim(-5.0e6, 8.8e6)
-    ax.set_aspect("equal")
-    pts = gpd.GeoDataFrame(
-        geometry=gpd.points_from_xy([p[2] for p in pins], [p[1] for p in pins]),
-        crs="EPSG:4326",
-    ).to_crs(ROBINSON)
-    for (label, _lat, _lon, dx, dy), geom in zip(pins, pts.geometry):
-        x, y = geom.x, geom.y
-        # On-dot labels must fit INSIDE the disc: 1 char -> r 400 km,
-        # 2 chars -> r 500 km. Longer labels always use offset chips.
-        radius = 500000 if len(label) == 2 else 400000
-        ax.add_patch(Circle((x, y), radius, facecolor="#DC2626",
-                            edgecolor="#FFFFFF", linewidth=1.0, zorder=5))
-        if dx == 0 and dy == 0:
-            ax.text(x, y, label, ha="center", va="center", fontsize=6,
-                    color="#FFFFFF", fontweight="bold", zorder=6)
+def render(out_path):
+    RADIUS = {"13": 11, "12": 11, "27": 11, "30": 11, "33": 11, "28": 11}
+    im = Image.new("RGB", (MW, MH), WHITE)
+    d = ImageDraw.Draw(im)
+    for rings in load_land():
+        for ring in rings:
+            pts = []
+            for lon, lat in ring:
+                x, y = proj(lon, lat)
+                pts.append((x, y))
+            if len(pts) >= 3:
+                d.polygon(pts, fill=LAND_COL)
+    f_dot = ImageFont.truetype(NOTO, 12)
+    f_chip = ImageFont.truetype(NOTO, 10)
+    for label, lat, lon, mode, dx, dy in PINS:
+        x, y = proj(lon, lat)
+        # clamp so discs stay inside the panel
+        x = min(max(x, 14), MW - 14)
+        y = min(max(y, 14), MH - 14)
+        r = RADIUS.get(label, 14)
+        d.ellipse([x - 6, y - 6, x + 6, y + 6], fill=RED, outline=WHITE, width=1)
+        if mode == "dot":
+            d.ellipse([x - r, y - r, x + r, y + r], fill=RED, outline=WHITE, width=2)
+            tw = f_dot.getlength(label)
+            d.text((x - tw / 2, y - 7), label, fill=WHITE, font=f_dot)
         else:
-            ax.annotate(label, xy=(x, y), xytext=(dx, dy),
-                        textcoords="offset points", ha="center", va="center",
-                        fontsize=6.5, color="#FFFFFF", fontweight="bold",
-                        bbox=dict(boxstyle="round,pad=0.22,rounding_size=1.2",
-                                  facecolor="#DC2626", edgecolor="#FFFFFF",
-                                  linewidth=0.8),
-                        arrowprops=dict(arrowstyle="-", color="#DC2626",
-                                        linewidth=0.8, shrinkA=2, shrinkB=1),
-                        zorder=6)
-    fig.savefig(out_path, dpi=100)
-    plt.close(fig)
-    print(f"wrote {out_path} ({width_px}x{height_px}) from {len(pins)} pins")
+            cx, cy = x + dx, y + dy
+            tw = f_chip.getlength(label)
+            bw, bh = tw + 12, 18
+            cx = min(max(cx, bw / 2 + 2), MW - bw / 2 - 2)
+            cy = min(max(cy, bh / 2 + 2), MH - bh / 2 - 2)
+            d.line([x, y, cx, cy], fill=RED, width=2)
+            d.rounded_rectangle([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2],
+                                radius=4, fill=RED, outline=WHITE, width=1)
+            d.text((cx - tw / 2, cy - 6), label, fill=WHITE, font=f_chip)
+    im.save(out_path)
+    print(f"wrote {out_path} ({MW}x{MH}) from {len(PINS)} pins")
 
 
 if __name__ == "__main__":
-    render(PINS, sys.argv[1] if len(sys.argv) > 1 else "map_panel.png")
+    render(sys.argv[1] if len(sys.argv) > 1 else "map_panel.png")
